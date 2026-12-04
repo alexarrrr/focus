@@ -1,0 +1,412 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pomodoro focus timer</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><circle cx='16' cy='16' r='14' fill='%237061b8'/></svg>">
+<style>
+:root{
+  --bg:#f0eef9; --surface:#fff; --ink:#2b2a4a; --muted:#66648a; --line:#d8d4ec; --soft:#f8e7f2;
+  --focus:#7061b8; --break:#46739f; --accent:var(--focus); --on-accent:#fff;
+}
+@media (prefers-color-scheme:dark){
+  :root{--bg:#18172b;--surface:#232139;--ink:#eceafa;--muted:#aaa7cc;--line:#3b385c;--soft:#3a2b48;--focus:#a597e6;--break:#85b0da;--on-accent:#18172b}
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "Avenir Next",Avenir,"Segoe UI",system-ui,sans-serif;font-variant-numeric:tabular-nums}
+body.on-break{--accent:var(--break)}
+main{max-width:1000px;margin:0 auto;padding:24px 16px 48px;display:grid;gap:16px;grid-template-columns:minmax(0,1fr) minmax(0,1.25fr);align-items:start}
+@media (max-width:760px){main{grid-template-columns:minmax(0,1fr)}}
+section{background:var(--surface);border-radius:20px;padding:24px}
+h1{font-size:1.1rem;margin:0 0 16px}
+h2{font-size:1.1rem;margin:0}
+button,input{font:inherit;color:inherit}
+button{cursor:pointer;border:1px solid var(--line);background:transparent;border-radius:999px;padding:8px 16px}
+button:disabled{opacity:.4;cursor:default}
+:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+.modes{display:flex;flex-wrap:wrap;gap:6px}
+.modes button{padding:8px 12px}
+.modes button[aria-pressed="true"]{background:var(--soft);border-color:var(--soft);font-weight:600}
+.dial{position:relative;width:min(100%,300px);margin:20px auto}
+.dial svg{display:block;width:100%}
+.time{position:absolute;inset:0;display:grid;place-content:center;text-align:center}
+.time output{font-size:4rem;font-weight:600;line-height:1;letter-spacing:-.02em}
+.time span{color:var(--muted);margin-top:6px}
+label{display:block;color:var(--muted);font-size:.9rem;margin-bottom:4px}
+input[type=text]{width:100%;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:transparent}
+.controls{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;margin-top:16px}
+.controls .primary{background:var(--accent);border-color:var(--accent);color:var(--on-accent);min-width:130px;font-weight:600}
+.right{display:grid;gap:16px}
+.head{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}
+.stats{display:flex;flex-wrap:wrap;gap:8px 32px;margin:16px 0 0}
+.stats div{display:flex;flex-direction:column-reverse}
+.stats dt{color:var(--muted);font-size:.85rem}
+.stats dd{margin:0;font-size:1.6rem;font-weight:600}
+.chart{display:grid;grid-template-columns:repeat(7,1fr);gap:4px;margin-top:20px}
+.day{border:0;border-radius:10px;padding:6px 0;display:flex;flex-direction:column;align-items:center;gap:4px;min-width:0}
+.day[aria-pressed="true"]{background:var(--soft)}
+.day .val{font-size:.75rem;white-space:nowrap;min-height:1.2em}
+.day .plot{height:130px;width:100%;display:flex;align-items:flex-end;justify-content:center;border-bottom:1px solid var(--line)}
+.day .bar{width:min(60%,28px);background:var(--focus);border-radius:4px 4px 0 0}
+.day .name{font-size:.8rem;color:var(--muted)}
+ul{list-style:none;margin:12px 0 0;padding:0}
+li{display:grid;grid-template-columns:auto 1fr auto auto;gap:12px;align-items:center;padding:8px 0;border-top:1px solid var(--line)}
+li .when{color:var(--muted);font-size:.9rem}
+li .what{overflow-wrap:anywhere}
+li button{border:0;padding:2px 8px;color:var(--muted)}
+.empty{color:var(--muted);margin:12px 0 0}
+footer{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;color:var(--muted);font-size:.9rem}
+footer p{margin:0;flex:1 1 260px}
+#warning{grid-column:1/-1;margin:0;color:var(--focus)}
+@media (max-width:480px){
+  section{padding:20px 16px}
+  .day .val{white-space:normal;line-height:1.2;min-height:2.4em;display:flex;align-items:flex-end;justify-content:center;text-align:center}
+  .day .name{max-width:3.2em;text-align:center;line-height:1.3}
+  li{grid-template-columns:1fr auto auto;gap:0 12px}
+  li .when{grid-column:1/-1}
+}
+</style>
+</head>
+<body>
+<main>
+  <p id="warning" role="alert" hidden>Your browser is blocking storage, so sessions will be lost when you close this page.</p>
+
+  <section aria-label="Timer">
+    <h1>Pomodoro focus timer</h1>
+    <div class="modes" role="group" aria-label="Timer type">
+      <button data-mode="focus">Focus 25</button>
+      <button data-mode="short">Break 5</button>
+    </div>
+    <div class="dial">
+      <svg viewBox="0 0 200 200" aria-hidden="true">
+        <g id="ticks" stroke="#c77fae"></g>
+        <path id="wedge" fill="var(--accent)"></path>
+        <circle cx="100" cy="100" r="68" fill="var(--surface)"></circle>
+      </svg>
+      <div class="time"><output id="clock" role="timer">25:00</output><span id="status"></span></div>
+    </div>
+    <label for="task">What are you working on? (optional)</label>
+    <input type="text" id="task" maxlength="120" autocomplete="off">
+    <div class="controls">
+      <button class="primary" id="toggle">Start</button>
+      <button id="finish"></button>
+      <button id="reset">Reset</button>
+    </div>
+  </section>
+
+  <div class="right">
+    <section aria-labelledby="weekTitle">
+      <div class="head">
+        <h2 id="weekTitle">This week</h2>
+        <div>
+          <button id="prev" aria-label="Previous week">&lsaquo;</button>
+          <button id="current">Today</button>
+          <button id="next" aria-label="Next week">&rsaquo;</button>
+        </div>
+      </div>
+      <dl class="stats">
+        <div><dt>focus this week</dt><dd id="weekFocus"></dd></div>
+        <div><dt>average per active day</dt><dd id="weekAvg"></dd></div>
+      </dl>
+      <div class="chart" id="chart"></div>
+    </section>
+
+    <section aria-labelledby="dayTitle">
+      <h2 id="dayTitle">Today</h2>
+      <dl class="stats">
+        <div><dt>focus time</dt><dd id="dayFocus"></dd></div>
+        <div><dt>full pomodoros</dt><dd id="dayCount"></dd></div>
+      </dl>
+      <ul id="list"></ul>
+      <p class="empty" id="empty">No sessions yet. Start the timer and they will appear here.</p>
+    </section>
+  </div>
+
+  <footer>
+    <p>Your data is saved only in this browser. Download a backup now and then.</p>
+    <button id="export">Download backup</button>
+    <button id="import">Restore backup</button>
+    <input type="file" id="file" accept="application/json,.json" hidden>
+  </footer>
+</main>
+
+<script>
+const MODES = { focus:{min:25,label:'Focus'}, short:{min:5,label:'Break'} };
+const LOG_KEY = 'pomodoro.log.v1', TIMER_KEY = 'pomodoro.timer.v1';
+const $ = id => document.getElementById(id);
+
+function load(key, fallback){
+  try { return JSON.parse(localStorage.getItem(key)) ?? fallback; }
+  catch { return fallback; }
+}
+function save(key, value){
+  try { localStorage.setItem(key, JSON.stringify(value)); }
+  catch { $('warning').hidden = false; }
+}
+
+const fresh = (mode, task = '') =>
+  ({ mode, status:'idle', remaining:MODES[mode].min * 60000, endAt:null, startedAt:null, task });
+
+let log = load(LOG_KEY, []);
+let timer = load(TIMER_KEY, null);
+if (!timer || !MODES[timer.mode]) timer = fresh('focus');
+
+/* dates */
+const dayKey = d => { d = new Date(d); return [d.getFullYear(), d.getMonth()+1, d.getDate()].map(n => String(n).padStart(2,'0')).join('-'); };
+const addDays = (d, n) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + n);
+const monday = d => addDays(d, -((d.getDay() + 6) % 7));
+let today = dayKey(Date.now());
+let selected = new Date();
+
+function human(sec){
+  const m = Math.floor(sec / 60), h = Math.floor(m / 60);
+  return h ? `${h}h ${m % 60}m` : `${m}m`;
+}
+const hhmm = t => new Date(t).toLocaleTimeString([], { hour:'2-digit', minute:'2-digit' });
+const total = entries => entries.reduce((s, e) => s + e.sec, 0);
+const entriesOn = key => log.filter(e => e.type === 'focus' && dayKey(e.start) === key);
+
+/* timer */
+const remaining = () => timer.status === 'running' ? Math.max(0, timer.endAt - Date.now()) : timer.remaining;
+
+function record(sec, end, full){
+  if (timer.mode !== 'focus' || sec < 60) return;   // breaks and accidental starts are not saved
+  log = load(LOG_KEY, log);
+  if (log.some(e => e.id === timer.startedAt)) return;   // already saved by another tab
+  log.push({ id:timer.startedAt, start:timer.startedAt, end, sec:Math.round(sec),
+             type:timer.mode, task:timer.task.trim(), full });
+  save(LOG_KEY, log);
+}
+
+function advance(){
+  timer = fresh('focus', timer.task);
+  save(TIMER_KEY, timer);
+}
+
+function start(){
+  if (!timer.startedAt) timer.startedAt = Date.now();
+  timer.status = 'running';
+  timer.endAt = Date.now() + timer.remaining;
+  save(TIMER_KEY, timer);
+  unlockSound();
+  if ('Notification' in window && Notification.permission === 'default') Notification.requestPermission();
+}
+function pause(){
+  timer.remaining = remaining();
+  timer.status = 'paused';
+  timer.endAt = null;
+  save(TIMER_KEY, timer);
+}
+function tick(){
+  if (timer.status === 'running' && remaining() === 0){
+    const wasFocus = timer.mode === 'focus', late = Date.now() - timer.endAt;
+    record(MODES[timer.mode].min * 60, timer.endAt, true);
+    advance();
+    if (late < 60000) alertUser(wasFocus ? 'Focus session done.' : 'Break is over. Ready to focus?');
+    renderHistory();
+  }
+  if (today !== dayKey(Date.now())){           // page left open overnight
+    if (dayKey(selected) === today) selected = new Date();
+    today = dayKey(Date.now());
+    renderHistory();
+  }
+  renderTimer();
+}
+
+/* sound and notification */
+let audio;
+function unlockSound(){
+  try { audio ??= new AudioContext(); audio.resume(); } catch {}
+}
+function alertUser(message){
+  if (audio) [0, .35, .7].forEach(at => {
+    const osc = audio.createOscillator(), gain = audio.createGain(), t = audio.currentTime + at;
+    osc.frequency.value = 880;
+    gain.gain.setValueAtTime(.25, t);
+    gain.gain.exponentialRampToValueAtTime(.001, t + .3);
+    osc.connect(gain).connect(audio.destination);
+    osc.start(t); osc.stop(t + .3);
+  });
+  try { if (Notification.permission === 'granted') new Notification(message); } catch {}
+}
+
+/* rendering */
+for (let i = 0; i < 60; i++){
+  const line = document.createElementNS('http://www.w3.org/2000/svg', 'line');
+  const long = i % 5 === 0;
+  line.setAttribute('x1', 100); line.setAttribute('x2', 100);
+  line.setAttribute('y1', 2); line.setAttribute('y2', long ? 10 : 6);
+  line.setAttribute('stroke-width', long ? 1.6 : .7);
+  line.setAttribute('transform', `rotate(${i * 6} 100 100)`);
+  $('ticks').append(line);
+}
+
+function wedge(fraction){
+  if (fraction <= 0) return '';
+  const r = 86, a = Math.min(fraction, .9999) * 2 * Math.PI;
+  return `M100 100 V${100 - r} A${r} ${r} 0 ${a > Math.PI ? 1 : 0} 1 ${100 + r * Math.sin(a)} ${100 - r * Math.cos(a)} Z`;
+}
+
+function renderTimer(){
+  const left = remaining(), secs = Math.ceil(left / 1000);
+  const text = `${String(Math.floor(secs / 60)).padStart(2,'0')}:${String(secs % 60).padStart(2,'0')}`;
+  const focus = timer.mode === 'focus';
+  document.body.classList.toggle('on-break', !focus);
+  $('clock').textContent = text;
+  $('wedge').setAttribute('d', wedge(left / (MODES[timer.mode].min * 60000)));
+  $('status').textContent = timer.status === 'paused' ? 'Paused' : MODES[timer.mode].label;
+  $('toggle').textContent = timer.status === 'running' ? 'Pause' : timer.status === 'paused' ? 'Resume' : 'Start';
+  $('finish').textContent = focus ? 'Stop and save' : 'End break';
+  $('finish').disabled = focus && timer.status === 'idle';
+  $('reset').disabled = timer.status === 'idle';
+  document.querySelectorAll('[data-mode]').forEach(b => b.setAttribute('aria-pressed', b.dataset.mode === timer.mode));
+  document.title = timer.status === 'idle' ? 'Pomodoro focus timer' : `${text} ${MODES[timer.mode].label}`;
+}
+
+function el(tag, cls, text){
+  const node = document.createElement(tag);
+  if (cls) node.className = cls;
+  if (text !== undefined) node.textContent = text;
+  return node;
+}
+
+function renderHistory(){
+  const first = monday(selected);
+  const days = Array.from({ length:7 }, (_, i) => addDays(first, i));
+  const sums = days.map(d => total(entriesOn(dayKey(d))));
+  const weekSum = sums.reduce((a, b) => a + b, 0), active = sums.filter(Boolean).length;
+  const max = Math.max(...sums, 3600);
+  const fmt = (d, o) => d.toLocaleDateString('en-GB', o);
+  const isThisWeek = dayKey(first) === dayKey(monday(new Date()));
+
+  $('weekTitle').textContent = isThisWeek ? 'This week'
+    : `${fmt(first, {day:'numeric', month:'short'})} to ${fmt(days[6], {day:'numeric', month:'short', year:'numeric'})}`;
+  $('weekFocus').textContent = human(weekSum);
+  $('weekAvg').textContent = human(active ? weekSum / active : 0);
+  $('next').disabled = isThisWeek;
+
+  $('chart').replaceChildren(...days.map((d, i) => {
+    const b = el('button', 'day');
+    const label = `${fmt(d, {weekday:'long', day:'numeric', month:'long'})}: ${human(sums[i])} of focus`;
+    b.title = label;
+    b.setAttribute('aria-label', label);
+    b.setAttribute('aria-pressed', dayKey(d) === dayKey(selected));
+    const plot = el('span', 'plot'), bar = el('span', 'bar');
+    bar.style.height = sums[i] ? `${Math.max(3, sums[i] / max * 100)}%` : '0';
+    plot.append(bar);
+    b.append(el('span', 'val', sums[i] ? human(sums[i]) : ''), plot,
+             el('span', 'name', `${fmt(d, {weekday:'short'})} ${d.getDate()}`));
+    b.onclick = () => { selected = d; renderHistory(); };
+    return b;
+  }));
+
+  const entries = entriesOn(dayKey(selected)).sort((a, b) => b.start - a.start);
+  $('dayTitle').textContent = dayKey(selected) === today ? 'Today' : fmt(selected, {weekday:'long', day:'numeric', month:'long'});
+  $('dayFocus').textContent = human(total(entries));
+  $('dayCount').textContent = entries.filter(e => e.full).length;
+  $('empty').hidden = entries.length > 0;
+  $('empty').textContent = dayKey(selected) === today
+    ? 'No sessions yet. Start the timer and they will appear here.' : 'No sessions on this day.';
+
+  $('list').replaceChildren(...entries.map(e => {
+    const li = el('li');
+    const del = el('button', '', '✕');
+    del.setAttribute('aria-label', `Delete session from ${hhmm(e.start)}`);
+    del.onclick = () => {
+      if (!confirm('Delete this session?')) return;
+      log = load(LOG_KEY, log).filter(x => x.id !== e.id);
+      save(LOG_KEY, log);
+      renderHistory();
+    };
+    li.append(el('span', 'when', `${hhmm(e.start)} to ${hhmm(e.end)}`),
+              el('span', 'what', e.task || 'Focus'),
+              el('span', '', human(e.sec)), del);
+    return li;
+  }));
+}
+
+/* actions */
+$('toggle').onclick = () => { tick(); timer.status === 'running' ? pause() : start(); renderTimer(); };
+$('finish').onclick = () => {
+  const sec = MODES[timer.mode].min * 60 - remaining() / 1000;
+  if (timer.startedAt){
+    if (timer.mode === 'focus' && sec < 60 && !confirm('Sessions under 1 minute are not saved. Stop anyway?')) return;
+    record(sec, Date.now(), false);
+  }
+  advance();
+  renderTimer(); renderHistory();
+};
+$('reset').onclick = () => {
+  if (!confirm('Reset the timer? This session will not be saved.')) return;
+  timer = fresh(timer.mode, timer.task);
+  save(TIMER_KEY, timer);
+  renderTimer();
+};
+document.querySelectorAll('[data-mode]').forEach(b => b.onclick = () => {
+  if (b.dataset.mode === timer.mode) return;
+  if (timer.status !== 'idle' && !confirm('Switch timer? The current session will not be saved.')) return;
+  timer = fresh(b.dataset.mode, timer.task);
+  save(TIMER_KEY, timer);
+  renderTimer();
+});
+$('task').value = timer.task;
+$('task').oninput = e => { timer.task = e.target.value; save(TIMER_KEY, timer); };
+
+$('prev').onclick = () => { selected = addDays(selected, -7); renderHistory(); };
+$('next').onclick = () => {
+  const d = addDays(selected, 7);
+  selected = d > new Date() ? new Date() : d;
+  renderHistory();
+};
+$('current').onclick = () => { selected = new Date(); renderHistory(); };
+
+$('export').onclick = () => {
+  const a = el('a');
+  a.href = URL.createObjectURL(new Blob([JSON.stringify(log, null, 2)], { type:'application/json' }));
+  a.download = `pomodoro-backup-${today}.json`;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+};
+$('import').onclick = () => $('file').click();
+$('file').onchange = async e => {
+  const file = e.target.files[0];
+  e.target.value = '';
+  if (!file) return;
+  try {
+    const data = JSON.parse(await file.text());
+    const valid = x => x && Number.isFinite(x.id) && Number.isFinite(x.start) && Number.isFinite(x.end)
+      && Number.isFinite(x.sec) && ['focus','short','long'].includes(x.type);
+    if (!Array.isArray(data) || !data.every(valid)) throw new Error();
+    const known = new Set(log.map(x => x.id));
+    const added = data.filter(x => !known.has(x.id));
+    log = log.concat(added);
+    save(LOG_KEY, log);
+    renderHistory();
+    alert(`Restored ${added.length} session(s).`);
+  } catch {
+    alert('This file is not a Pomodoro backup. Choose a .json file made with "Download backup".');
+  }
+};
+
+document.addEventListener('keydown', e => {
+  if (e.code === 'Space' && !e.repeat && !e.target.closest('input,button')){ e.preventDefault(); $('toggle').click(); }
+});
+addEventListener('storage', () => {            // keep several open tabs in step
+  log = load(LOG_KEY, log);
+  timer = load(TIMER_KEY, timer);
+  $('task').value = timer.task;
+  renderTimer(); renderHistory();
+});
+document.addEventListener('visibilitychange', tick);
+
+renderHistory();
+tick();
+try {
+  const clockWorker = new Worker(URL.createObjectURL(new Blob(['setInterval(() => postMessage(0), 250)'])));
+  clockWorker.onmessage = tick;
+} catch { setInterval(tick, 250); }
+addEventListener('pointerdown', unlockSound);   // re-enables sound after a page refresh
+</script>
+</body>
+</html>
