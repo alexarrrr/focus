@@ -125,6 +125,7 @@ footer p{margin:0;flex:1 1 260px}
 
   <footer>
     <p>Your data is saved only in this browser. Download a backup now and then.</p>
+    <button id="test">Test sound</button>
     <button id="export">Download backup</button>
     <button id="import">Restore backup</button>
     <input type="file" id="file" accept="application/json,.json" hidden>
@@ -215,19 +216,52 @@ function tick(){
 }
 
 /* sound and notification */
-let audio;
+// A soft two note bell, generated as a WAV file and played through a normal
+// audio element. This works on phones too, including with the silent switch on.
+const chime = (() => {
+  const rate = 22050, total = 3.4;
+  const n = Math.round(rate * total);
+  const mix = new Float32Array(n);
+  [[0, 392], [.75, 523.25]].forEach(([start, freq]) => {
+    const from = Math.round(rate * start);
+    for (let i = 0; from + i < n; i++){
+      const t = i / rate;
+      const body = Math.sin(2 * Math.PI * freq * t)
+                 + .25 * Math.sin(2 * Math.PI * freq * 2 * t) * Math.exp(-t / .3)
+                 + .08 * Math.sin(2 * Math.PI * freq * 3 * t) * Math.exp(-t / .12);
+      mix[from + i] += body * Math.min(1, t / .04) * Math.exp(-t / .7);
+    }
+  });
+  const peak = Math.max(...mix.map(Math.abs));
+  const pcm = Int16Array.from(mix, v => v / peak * 9000);   // quiet on purpose
+  const fade = Math.round(rate * .3);
+  for (let i = 0; i < fade; i++) pcm[n - 1 - i] *= i / fade;
+  const head = new DataView(new ArrayBuffer(44));
+  const text = (o, t) => [...t].forEach((c, i) => head.setUint8(o + i, c.charCodeAt(0)));
+  text(0, 'RIFF'); head.setUint32(4, 36 + n * 2, true); text(8, 'WAVEfmt ');
+  head.setUint32(16, 16, true); head.setUint16(20, 1, true); head.setUint16(22, 1, true);
+  head.setUint32(24, rate, true); head.setUint32(28, rate * 2, true); head.setUint16(32, 2, true);
+  head.setUint16(34, 16, true); text(36, 'data'); head.setUint32(40, n * 2, true);
+  const el = new Audio(URL.createObjectURL(new Blob([head, pcm], { type:'audio/wav' })));
+  el.preload = 'auto';
+  return el;
+})();
+
+let unlocked = false;
 function unlockSound(){
-  try { audio ??= new AudioContext(); audio.resume(); } catch {}
+  if (unlocked) return;
+  chime.muted = true;
+  chime.play().then(() => {
+    chime.pause(); chime.currentTime = 0; chime.muted = false; unlocked = true;
+  }).catch(() => { chime.muted = false; });
+}
+function playChime(){
+  chime.muted = false;
+  chime.currentTime = 0;
+  return chime.play();
 }
 function alertUser(message){
-  if (audio) [0, .35, .7].forEach(at => {
-    const osc = audio.createOscillator(), gain = audio.createGain(), t = audio.currentTime + at;
-    osc.frequency.value = 880;
-    gain.gain.setValueAtTime(.25, t);
-    gain.gain.exponentialRampToValueAtTime(.001, t + .3);
-    osc.connect(gain).connect(audio.destination);
-    osc.start(t); osc.stop(t + .3);
-  });
+  playChime().catch(() => {});
   try { if (Notification.permission === 'granted') new Notification(message); } catch {}
 }
 
@@ -361,6 +395,7 @@ $('next').onclick = () => {
 };
 $('current').onclick = () => { selected = new Date(); renderHistory(); };
 
+$('test').onclick = () => { unlocked = true; playChime().catch(() => alert('Your browser blocked the sound. Check that this site is not muted and the volume is up.')); };
 $('export').onclick = () => {
   const a = el('a');
   a.href = URL.createObjectURL(new Blob([JSON.stringify(log, null, 2)], { type:'application/json' }));
@@ -407,6 +442,7 @@ try {
   clockWorker.onmessage = tick;
 } catch { setInterval(tick, 250); }
 addEventListener('pointerdown', unlockSound);   // re-enables sound after a page refresh
+addEventListener('keydown', unlockSound);
 </script>
 </body>
 </html>
